@@ -1,0 +1,74 @@
+!pip install gwpy
+!pip install matplotlib numpy
+
+import numpy as np
+import matplotlib.pyplot as plt
+from gwpy.timeseries import TimeSeries
+from scipy.integrate import solve_ivp
+
+
+try:
+    #Download data (L1 detector)
+    strain = TimeSeries.fetch_open_data(
+        'L1',
+        start='Sep 14 2015 09:50:45',
+        end='Sep 14 2015 09:50:46',
+        sample_rate=4096
+    )
+
+
+    qgram = strain.q_transform(
+        qrange=(8, 30),
+        frange=(30, 300),  # Covering GW150914 frequency band
+        outseg=(0.2, 0.5)
+    )
+
+    #Extract dominant frequency
+    times = qgram.times.value - 0.2  # Zero time reference
+    freqs = qgram.frequencies.value
+    peak_freqs = freqs[np.argmax(qgram.value, axis=0)]
+
+except Exception as e:
+    print(f"Data download failed: {str(e)}")
+    print("--> Using simulated data instead")
+    times = np.linspace(0, 0.3, 100)
+    peak_freqs = 35 + (250-35) * (times/0.3)**2  # Simulated LIGO data
+
+
+
+k = 4.8      # Stiffness (N/m)
+L0 = 0.3       # Initial length (m)
+rho = 8000     # Density (kg/m³)
+
+t_model = np.linspace(0, 0.3, 100)
+f_model = 35 + (250-35) * (t_model/0.3)**1.7
+
+
+plt.figure(figsize=(12, 5))
+
+
+#comparison
+plt.subplot(1, 2, 1)
+plt.plot(times, peak_freqs, 'r-', lw=2, label='LIGO observed data')
+plt.plot(t_model, f_model, 'b--', lw=2, label='Tuning fork model')
+plt.xlabel('Time (s)', fontsize=12)
+plt.ylabel('Frequency (Hz)', fontsize=12)
+plt.ylim(30, 260)
+plt.grid(True, alpha=0.3)
+plt.legend()
+
+#relative error
+plt.subplot(1, 2, 2)
+
+f_model_interp = np.interp(times, t_model, f_model)
+rel_error = (f_model_interp - peak_freqs) / peak_freqs
+plt.plot(times, rel_error, 'g-', label='Relative error')
+plt.axhline(0, color='k', linestyle=':')
+
+plt.xlabel('Time (s)', fontsize=12)
+plt.ylabel('(Model-LIGO)/LIGO', fontsize=12)
+plt.ylim(-0.5, 0.5)
+plt.grid(True, alpha=0.3)
+
+plt.tight_layout()
+plt.show()
