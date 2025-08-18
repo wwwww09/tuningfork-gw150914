@@ -1,0 +1,89 @@
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.integrate import odeint
+from scipy.stats import sem
+from scipy.interpolate import griddata
+
+# define parameter
+g = 9.8
+theta = np.pi / 6
+L0 = 0.3
+rho0 = 8000
+times = np.linspace(0, 0.3, 100)
+f_ligo = 35 + (250 - 35) * (times / 0.3)**1.7
+
+def ball_motion(y, t, mu, m_ball, g, theta, b):
+    x, v = y
+    a = g * np.sin(theta) - mu * g * np.cos(theta) - b * v
+    return [v, a]
+
+def compute_frequency(t, x, k, rho, m_ball):
+    L = L0 - x
+    m_eff = 0.5 * L * rho + m_ball
+    return np.sqrt(k / m_eff) / (2 * np.pi)
+
+# Monte-carlo
+np.random.seed(42)
+N = 500
+results = []
+for _ in range(N):
+    mu = np.random.uniform(0.001, 0.5)
+    m_ball = np.random.uniform(0.01, 0.5)
+    k = np.random.uniform(5e5, 5e6)
+    b = np.random.uniform(0, 20)
+    sol = odeint(ball_motion, [0, 0], times, args=(mu, m_ball, g, theta, b))
+    x, v = sol.T
+    f_model = compute_frequency(times, x, k, rho0, m_ball)
+    mse = np.mean((f_model - f_ligo)**2)
+    results.append((mu, m_ball, k, b, f_model, mse))
+
+# extract results
+results.sort(key=lambda x: x[-1])
+best_mu, best_m, best_k, best_b, best_f, best_mse = results[0]
+worst_mu, worst_m, worst_k, worst_b, worst_f, worst_mse = results[-1]
+
+# μ≈0
+mu_extreme = 0.001
+extreme_results = []
+for _ in range(100):
+    m_ball = np.random.uniform(0.01, 0.5)
+    k = np.random.uniform(5e5, 5e6)
+    b = np.random.uniform(0, 20)
+    sol = odeint(ball_motion, [0, 0], times, args=(mu_extreme, m_ball, g, theta, b))
+    x, v = sol.T
+    f_model = compute_frequency(times, x, k, rho0, m_ball)
+    mse = np.mean((f_model - f_ligo)**2)
+    extreme_results.append((m_ball, k, b, f_model, mse))
+
+# data preparation
+all_f_models = np.array([r[4] for r in results])
+mu_vals = np.array([r[0] for r in results])
+m_vals = np.array([r[1] for r in results])
+k_vals = np.array([r[2] for r in results])
+b_vals = np.array([r[3] for r in results])
+mse_vals = np.array([r[5] for r in results])
+extreme_freqs = np.array([r[3] for r in extreme_results])
+
+
+# graph5: MSE histograph
+plt.figure(figsize=(10, 6))
+plt.hist(mse_vals, bins=30, color='purple', alpha=0.7)
+plt.axvline(best_mse, color='gold', linestyle='--', label=f'Best MSE={best_mse:.1f}')
+plt.xlabel('MSE'); plt.ylabel('Count')
+plt.legend(); plt.grid(True, alpha=0.3)
+plt.title('MSE Distribution Across Simulations')
+plt.show()
+
+# graph6: 4D parameter sensitivity
+plt.figure(figsize=(12, 6))
+plt.scatter(mu_vals, k_vals/1e6, c=b_vals, s=50+150*(m_vals/m_vals.max()),
+           cmap='coolwarm', alpha=0.7)
+plt.colorbar(label='Damping b')
+plt.scatter(best_mu, best_k/1e6, s=300, marker='*', c='gold', label='Optimal')
+plt.xlabel('Friction μ'); plt.ylabel('Stiffness k (MPa/m)')
+plt.legend(); plt.grid(True, alpha=0.3)
+plt.title('4D Sensitivity: Size=Mass, Color=Damping')
+plt.show()
+import numpy as np
+import matplotlib.pyplot as plt
+from gwpy.timeseries import TimeSeries
