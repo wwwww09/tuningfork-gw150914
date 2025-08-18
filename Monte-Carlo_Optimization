@@ -1,0 +1,133 @@
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.integrate import solve_ivp
+
+# re-define RK4
+def runge_kutta4(f, y0, t, args=()):
+    n = len(t)
+    y = np.zeros((n, len(y0)))
+    y[0] = y0
+    for i in range(n - 1):
+        h = t[i+1] - t[i]
+        k1 = f(y[i], t[i], *args),m
+        k2 = f(y[i] + k1 * h / 2., t[i] + h / 2., *args)
+        k3 = f(y[i] + k2 * h / 2., t[i] + h / 2., *args)
+        k4 = f(y[i] + k3 * h, t[i] + h, *args)
+        y[i+1] = y[i] + (h / 6.) * (k1 + 2*k2 + 2*k3 + k4)
+    return y
+
+# define kinematic equation
+def ball_motion(t, y, mu, m_ball, g, theta, b):
+    x, v = y
+    a = g * np.sin(theta) - mu * g * np.cos(theta) - b * v
+    return [v, a]
+
+# calculate frequency
+def compute_frequency(t, x, k, rho, m_ball):
+    L = L0 - x
+    m_eff = 0.5 * L * rho + m_ball
+    return np.sqrt(k / m_eff) / (2 * np.pi)
+
+# parameter range
+g = 9.8
+theta = np.pi / 6
+L0 = 0.3
+rho0 = 8000
+times = np.linspace(0, 0.3, 100)
+f_ligo = 35 + (250 - 35) * (times / 0.3)**1.7
+
+# generate parameter set
+np.random.seed(42)
+N = 1000
+mu_vals = np.random.uniform(0.001, 0.5, N)
+m_vals = np.random.uniform(0.01, 0.5, N)
+k_vals = np.random.uniform(5e5, 5e6, N)
+b_vals = np.random.uniform(0, 20, N)
+
+# calculate MSE
+mse_results = []
+for mu, m, k, b in zip(mu_vals, m_vals, k_vals, b_vals):
+
+    sol = solve_ivp(ball_motion, [0, 0.3], [0, 0],
+                    args=(mu, m, g, theta, b),
+                    t_eval=times, method='RK45')
+    x = sol.y[0]
+    f_model = compute_frequency(times, x, k, rho0, m)
+    mse = np.mean((f_model - f_ligo)**2)
+    mse_results.append(mse)
+
+mse_results = np.array(mse_results)
+
+# find out optimistic parameter
+best_idx = np.argmin(mse_results)
+best_mu, best_m, best_k, best_b = mu_vals[best_idx], m_vals[best_idx], k_vals[best_idx], b_vals[best_idx]
+best_mse = mse_results[best_idx]
+
+# graph MSE scatter diagram
+plt.figure(figsize=(15, 10))
+
+# 1. μ vs k
+plt.subplot(2, 2, 1)
+sc = plt.scatter(mu_vals, k_vals/1e6, c=np.log10(mse_results),
+                cmap='viridis', alpha=0.7)
+plt.colorbar(sc, label='log10(MSE)')
+plt.scatter(best_mu, best_k/1e6, c='red', s=100, marker='*', label=f'Best (MSE={best_mse:.1f})')
+plt.xlabel('Friction Coefficient μ')
+plt.ylabel('Stiffness k (MPa/m)')
+plt.title('μ vs k with MSE Coloring')
+plt.legend()
+plt.grid(True, alpha=0.3)
+
+# 2. m vs damping b
+plt.subplot(2, 2, 2)
+sc = plt.scatter(m_vals, b_vals, c=np.log10(mse_results),
+                cmap='viridis', alpha=0.7)
+plt.colorbar(sc, label='log10(MSE)')
+plt.scatter(best_m, best_b, c='red', s=100, marker='*', label=f'Best (MSE={best_mse:.1f})')
+plt.xlabel('Ball Mass (kg)')
+plt.ylabel('Damping Coefficient b')
+plt.title('m vs b with MSE Coloring')
+plt.legend()
+plt.grid(True, alpha=0.3)
+
+# 3. k vs b
+plt.subplot(2, 2, 3)
+sc = plt.scatter(k_vals/1e6, b_vals, c=np.log10(mse_results),
+                cmap='viridis', alpha=0.7)
+plt.colorbar(sc, label='log10(MSE)')
+plt.scatter(best_k/1e6, best_b, c='red', s=100, marker='*', label=f'Best (MSE={best_mse:.1f})')
+plt.xlabel('Stiffness k (MPa/m)')
+plt.ylabel('Damping Coefficient b')
+plt.title('k vs b with MSE Coloring')
+plt.legend()
+plt.grid(True, alpha=0.3)
+
+# 4. μ vs m
+plt.subplot(2, 2, 4)
+sc = plt.scatter(mu_vals, m_vals, c=np.log10(mse_results),
+                cmap='viridis', alpha=0.7)
+plt.colorbar(sc, label='log10(MSE)')
+plt.scatter(best_mu, best_m, c='red', s=100, marker='*', label=f'Best (MSE={best_mse:.1f})')
+plt.xlabel('Friction Coefficient μ')
+plt.ylabel('Ball Mass (kg)')
+plt.title('μ vs m with MSE Coloring')
+plt.legend()
+plt.grid(True, alpha=0.3)
+
+plt.tight_layout()
+plt.show()
+
+# use the optimisic RK4
+sol_best = solve_ivp(ball_motion, [0, 0.3], [0, 0],
+                    args=(best_mu, best_m, g, theta, best_b),
+                    t_eval=times, method='RK45')
+x_best = sol_best.y[0]
+f_best = compute_frequency(times, x_best, best_k, rho0, best_m)
+
+
+print(f"Optimistic variable set:")
+print(f"Frictional coefficient μ = {best_mu:.4f}")
+print(f"Ball mass m = {best_m:.4f} kg")
+print(f"Tuning fork stiffness k = {best_k/1e6:.2f} MPa/m")
+print(f"Damping coefficient b = {best_b:.2f}")
+print(f"Min MSE = {best_mse:.1f}")
